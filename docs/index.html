@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RelayGuard Voice — Hardened Twilio ConversationRelay Triage Agent</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239B1C2E'/%3E%3Cpath d='M16 5l9 4v7c0 5.4-3.8 9.9-9 11-5.2-1.1-9-5.6-9-11V9l9-4z' fill='%23FFFFFF'/%3E%3Cpath d='M13.5 16.2l2 2 4-4.4' fill='none' stroke='%231B365D' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="hero-top">
+        <div>
+          <span class="eyebrow">Twilio Voice AI Hackathon &middot; Track 1: The Voice AI Agent</span>
+          <h1>RelayGuard Voice</h1>
+          <p class="lead">
+            Zero-dependency Node.js 20+ Twilio ConversationRelay incident-triage agent with constant-time
+            <strong>X-Twilio-Signature</strong> &amp; CSWSH handshake defense, AbortController mid-sentence
+            barge-in reconciliation, 4-digit DTMF PIN step-up, and automated PII/secret redaction.
+          </p>
+        </div>
+        <div class="badges" aria-label="Build guarantees">
+          <span class="pill pill-accent">Twilio ConversationRelay</span>
+          <span class="pill pill-pass">0 Runtime Deps</span>
+          <span class="pill">WCAG 2.1 AAA</span>
+        </div>
+      </div>
+      <div class="kpi-strip">
+        <div class="kpi">
+          <div class="kpi-label">Barge-In Cutovers</div>
+          <div class="kpi-val" id="kpiBargeIns">0</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Injections Blocked</div>
+          <div class="kpi-val" id="kpiBlocked">0</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">PII &amp; Secrets Masked</div>
+          <div class="kpi-val" id="kpiRedacted">0</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">DTMF Step-Up State</div>
+          <div class="kpi-val" id="kpiPinState">Locked (PIN 4829)</div>
+        </div>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="RelayGuard workbench views">
+      <button class="tab-btn" role="tab" id="tab-sim" aria-selected="true" aria-controls="panel-sim">1. Live Call &amp; Barge-In</button>
+      <button class="tab-btn" role="tab" id="tab-sec" aria-selected="false" aria-controls="panel-sec">2. Security &amp; TwiML Lab</button>
+      <button class="tab-btn" role="tab" id="tab-arch" aria-selected="false" aria-controls="panel-arch">3. Wire Protocol &amp; Architecture</button>
+      <button class="tab-btn" role="tab" id="tab-deploy" aria-selected="false" aria-controls="panel-deploy">4. 60s Free Trial Deploy</button>
+    </nav>
+
+    <!-- TAB 1 -->
+    <section id="panel-sim" class="panel active" role="tabpanel" aria-labelledby="tab-sim">
+      <div class="grid-2">
+        <div class="card">
+          <h2>ConversationRelay Call Simulator</h2>
+          <p class="sub">
+            Replays exact Twilio ConversationRelay JSON frames (<code>setup</code>, <code>prompt</code>,
+            <code>interrupt</code>, <code>dtmf</code>, <code>text</code>, <code>end</code>) with live streaming token abort.
+          </p>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="scenarioSelect">Incident Triage Scenario</label>
+              <select id="scenarioSelect"></select>
+            </div>
+            <div class="field">
+              <label for="ttsToggle">Browser Speech Output</label>
+              <select id="ttsToggle">
+                <option value="off">Silent Visual Stream (Default)</option>
+                <option value="on">Speak via Web Speech API</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field" style="margin-top: 10px;">
+            <label for="callerInput">Caller Utterance (voicePrompt)</label>
+            <input id="callerInput" type="text" placeholder="Speak or type what the caller says..." />
+          </div>
+
+          <div class="btn-row">
+            <button id="btnSendPrompt" class="btn btn-primary" type="button">Send Voice Prompt</button>
+            <button id="btnBargeIn" class="btn btn-warn" type="button">Simulate Mid-Sentence Barge-In</button>
+            <button id="btnResetCall" class="btn" type="button">Reset Call Session</button>
+          </div>
+
+          <div class="transcript-box" id="transcriptBox" aria-live="polite"></div>
+
+          <div class="keypad-wrap">
+            <div>
+              <h3>DTMF Step-Up Keypad (Demo PIN: 4829)</h3>
+              <p class="sub">Required before privileged actions (key rotation, Sev-1 page, queue pause). 3 wrong attempts lock &amp; escalate.</p>
+              <div class="status-bar">
+                <span>PIN Buffer: <code id="pinBufferView">----</code></span>
+                <span>Attempts: <strong id="pinAttemptsView">0 / 3</strong></span>
+              </div>
+              <div class="btn-row">
+                <button id="btnQuickPin" class="btn btn-navy" type="button">Enter Valid PIN (4829)</button>
+                <button id="btnBadPin" class="btn" type="button">Test Bad PIN (0000)</button>
+              </div>
+            </div>
+            <div class="keypad" id="dtmfKeypad" aria-label="DTMF keypad">
+              <button class="key-btn" type="button" data-digit="1">1</button>
+              <button class="key-btn" type="button" data-digit="2">2</button>
+              <button class="key-btn" type="button" data-digit="3">3</button>
+              <button class="key-btn" type="button" data-digit="4">4</button>
+              <button class="key-btn" type="button" data-digit="5">5</button>
+              <button class="key-btn" type="button" data-digit="6">6</button>
+              <button class="key-btn" type="button" data-digit="7">7</button>
+              <button class="key-btn" type="button" data-digit="8">8</button>
+              <button class="key-btn" type="button" data-digit="9">9</button>
+              <button class="key-btn" type="button" data-digit="*">*</button>
+              <button class="key-btn" type="button" data-digit="0">0</button>
+              <button class="key-btn" type="button" data-digit="#">#</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Wire Frame &amp; Telemetry Inspector</h2>
+          <p class="sub">Live ConversationRelay JSON frames exchanged between Twilio and <code>TurnCoordinator</code>.</p>
+          <div class="status-bar">
+            <span>CallSid: <code id="activeCallSid">CA94f1a2b3c4d5e6f7</code></span>
+            <span class="badge-pass" id="wsGuardStatus">HMAC + CSWSH VERIFIED</span>
+          </div>
+          <pre class="terminal" id="wireLog" aria-label="ConversationRelay JSON wire log"></pre>
+
+          <h3>Turn Latency &amp; Barge-In Cutover Sparkline (ms)</h3>
+          <div class="svg-box" id="telemetryChartWrap"></div>
+
+          <h3>Active Session Security Invariants</h3>
+          <div class="invariants-grid">
+            <div class="inv-chip">
+              <div class="inv-title">Transport Auth</div>
+              <div class="inv-desc">Constant-time HMAC-SHA1 + CSWSH Origin deny</div>
+            </div>
+            <div class="inv-chip">
+              <div class="inv-title">Barge-In Safety</div>
+              <div class="inv-desc">AbortController + history reconciled to heard text</div>
+            </div>
+            <div class="inv-chip">
+              <div class="inv-title">Payload Caps</div>
+              <div class="inv-desc">32 KiB HTTP (413) &middot; 64 KiB WS frame (1009)</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2 -->
+    <section id="panel-sec" class="panel" role="tabpanel" aria-labelledby="tab-sec">
+      <div class="grid-2-eq">
+        <div class="card">
+          <h2>Live X-Twilio-Signature &amp; TwiML Hardening Lab</h2>
+          <p class="sub">Computes real RFC HMAC-SHA1 signatures via Web Crypto API and verifies XML entity escaping.</p>
+          <div class="form-grid">
+            <div class="field">
+              <label for="secUrl">Webhook URL</label>
+              <input id="secUrl" type="text" value="https://relayguard.example.com/twiml" />
+            </div>
+            <div class="field">
+              <label for="secToken">Demo Auth Token</label>
+              <input id="secToken" type="text" value="demo-local-auth-token-2026" />
+            </div>
+            <div class="field">
+              <label for="secCallSid">CallSid (Test XML Injection)</label>
+              <input id="secCallSid" type="text" value="CA94f1a2b3c4d5e6f7" />
+            </div>
+            <div class="field">
+              <label for="secProvider">ConversationRelay TTS / STT</label>
+              <select id="secProvider">
+                <option value="ElevenLabs|Deepgram">ElevenLabs TTS + Deepgram STT</option>
+                <option value="Google|Google">Google Neural2 TTS + Google STT</option>
+                <option value="Amazon|Deepgram">Amazon Polly TTS + Deepgram STT</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="btnSignTwiml" class="btn btn-primary" type="button">Compute HMAC-SHA1 &amp; Render TwiML</button>
+            <button id="btnInjectXml" class="btn btn-warn" type="button">Test XML Attribute Injection</button>
+          </div>
+          <h3>Computed X-Twilio-Signature (Base64 HMAC-SHA1)</h3>
+          <pre class="terminal" id="sigOutput"></pre>
+          <h3>Generated Escaped ConversationRelay TwiML</h3>
+          <pre class="terminal" id="twimlOutput"></pre>
+        </div>
+
+        <div class="card">
+          <h2>Adversarial Defense Matrix (6 / 6 Enforced)</h2>
+          <p class="sub">All 6 voice &amp; transport attack classes verified automatically in <code>node --test</code>.</p>
+          <div class="btn-row" style="margin-top: 0; margin-bottom: 12px;">
+            <button id="btnRunProbes" class="btn btn-navy" type="button">Re-Run All 6 Probes</button>
+            <button id="btnExportCsv" class="btn" type="button">Export OWASP CWE-1236 Safe CSV</button>
+          </div>
+          <div class="table-wrap">
+            <table class="probe-table">
+              <thead>
+                <tr>
+                  <th>Security Probe</th>
+                  <th>Attack Vector</th>
+                  <th>Defense Result</th>
+                </tr>
+              </thead>
+              <tbody id="probeTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3 -->
+    <section id="panel-arch" class="panel" role="tabpanel" aria-labelledby="tab-arch">
+      <div class="card">
+        <h2>RelayGuard Voice — End-to-End Twilio ConversationRelay Architecture</h2>
+        <p class="sub">Every PSTN audio turn crosses four deterministic zero-dependency defense layers before reaching any tool or LLM.</p>
+        <div class="svg-box">
+          <svg viewBox="0 0 1120 260" role="img" aria-label="RelayGuard Voice architecture diagram">
+            <rect x="8" y="8" width="1104" height="244" rx="10" fill="#F7F5F0" stroke="#D5D0C5" />
+
+            <rect x="28" y="72" width="154" height="104" rx="8" fill="#1B365D" />
+            <text x="105" y="106" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">PSTN Caller</text>
+            <text x="105" y="128" text-anchor="middle" fill="#E2E8F0" font-size="11">Voice + DTMF Keypad</text>
+            <text x="105" y="148" text-anchor="middle" fill="#FDE68A" font-size="11">Barge-In Audio</text>
+
+            <line x1="182" y1="124" x2="218" y2="124" stroke="#1B365D" stroke-width="2.5" />
+            <polygon points="218,118 228,124 218,130" fill="#1B365D" />
+
+            <rect x="230" y="54" width="174" height="140" rx="8" fill="#7B1423" />
+            <text x="317" y="86" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">Twilio Voice</text>
+            <text x="317" y="108" text-anchor="middle" fill="#FFFFFF" font-size="12" font-weight="700">ConversationRelay</text>
+            <text x="317" y="132" text-anchor="middle" fill="#FFFFFF" font-size="11">Deepgram STT + ElevenLabs</text>
+            <text x="317" y="152" text-anchor="middle" fill="#FFFFFF" font-size="11">Signs POST /twiml &amp; /ws</text>
+            <text x="317" y="172" text-anchor="middle" fill="#FEF3C7" font-size="11" font-weight="700">X-Twilio-Signature</text>
+
+            <line x1="404" y1="124" x2="440" y2="124" stroke="#9B1C2E" stroke-width="2.5" />
+            <polygon points="440,118 450,124 440,130" fill="#9B1C2E" />
+
+            <rect x="452" y="38" width="204" height="172" rx="8" fill="#FFFFFF" stroke="#1B365D" stroke-width="2" />
+            <text x="554" y="66" text-anchor="middle" fill="#1B365D" font-size="13" font-weight="800">1. Transport &amp; Turn Gate</text>
+            <text x="554" y="90" text-anchor="middle" fill="#111827" font-size="11">Constant-time HMAC-SHA1</text>
+            <text x="554" y="110" text-anchor="middle" fill="#111827" font-size="11">CSWSH Origin Rejection</text>
+            <text x="554" y="130" text-anchor="middle" fill="#111827" font-size="11">RFC 6455 WS (64 KiB cap)</text>
+            <text x="554" y="154" text-anchor="middle" fill="#9B1C2E" font-size="11" font-weight="700">AbortController Barge-In</text>
+            <text x="554" y="174" text-anchor="middle" fill="#374151" font-size="10.5">Reconciles utteranceUntilInterrupt</text>
+
+            <line x1="656" y1="124" x2="692" y2="124" stroke="#115E38" stroke-width="2.5" />
+            <polygon points="692,118 702,124 692,130" fill="#115E38" />
+
+            <rect x="704" y="38" width="194" height="172" rx="8" fill="#EAF6EF" stroke="#115E38" stroke-width="2" />
+            <text x="801" y="66" text-anchor="middle" fill="#115E38" font-size="13" font-weight="800">2. VoiceGuard Firewall</text>
+            <text x="801" y="90" text-anchor="middle" fill="#111827" font-size="11">Unicode Tag-Block Scanner</text>
+            <text x="801" y="110" text-anchor="middle" fill="#111827" font-size="11">Prompt-Injection Blocker</text>
+            <text x="801" y="130" text-anchor="middle" fill="#111827" font-size="11">4-Digit DTMF PIN Step-Up</text>
+            <text x="801" y="154" text-anchor="middle" fill="#7C3F00" font-size="11" font-weight="700">3-Strike Lockout + Escalate</text>
+            <text x="801" y="174" text-anchor="middle" fill="#374151" font-size="10.5">PII &amp; Secret Redaction</text>
+
+            <line x1="898" y1="124" x2="930" y2="124" stroke="#1B365D" stroke-width="2.5" />
+            <polygon points="930,118 940,124 930,130" fill="#1B365D" />
+
+            <rect x="942" y="54" width="150" height="140" rx="8" fill="#1B365D" />
+            <text x="1017" y="88" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">BYO LLM /</text>
+            <text x="1017" y="108" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">Offline Engine</text>
+            <text x="1017" y="134" text-anchor="middle" fill="#86EFAC" font-size="11">OpenAI SSE Stream</text>
+            <text x="1017" y="154" text-anchor="middle" fill="#E2E8F0" font-size="11">Zero-Cost Local Sim</text>
+            <text x="1017" y="174" text-anchor="middle" fill="#FDE68A" font-size="11">Redacted Handoff</text>
+          </svg>
+        </div>
+
+        <h3 style="margin-top: 18px;">Twilio ConversationRelay JSON Protocol Contract Supported</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Direction</th>
+                <th>Frame Type</th>
+                <th>RelayGuard Behavior</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Twilio &rarr; Server</td>
+                <td><code>setup</code></td>
+                <td>Binds <code>callSid</code> / <code>sessionId</code>, masks caller phone in audit log, initializes session state.</td>
+              </tr>
+              <tr>
+                <td>Twilio &rarr; Server</td>
+                <td><code>prompt</code></td>
+                <td>Runs <code>evaluateVoiceTranscript</code> + <code>redactPiiAndSecrets</code>, enforces DTMF step-up for privileged ops, streams abortable reply tokens.</td>
+              </tr>
+              <tr>
+                <td>Twilio &rarr; Server</td>
+                <td><code>interrupt</code></td>
+                <td>Calls <code>AbortController.abort()</code> immediately, drops unspoken tokens, rewrites assistant history to exact <code>utteranceUntilInterrupt</code>.</td>
+              </tr>
+              <tr>
+                <td>Twilio &rarr; Server</td>
+                <td><code>dtmf</code></td>
+                <td>Collects keypad digits, verifies 4-digit PIN via <code>crypto.timingSafeEqual</code>, executes queued incident action or triggers 3-strike lockout.</td>
+              </tr>
+              <tr>
+                <td>Server &rarr; Twilio</td>
+                <td><code>text</code> / <code>end</code></td>
+                <td>Streams <code>{ type: "text", token, last }</code> chunks for low-latency TTS and emits redacted JSON <code>handoffData</code> on human escalation.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4 -->
+    <section id="panel-deploy" class="panel" role="tabpanel" aria-labelledby="tab-deploy">
+      <div class="grid-2-eq">
+        <div class="card">
+          <h2>Run Locally &amp; Verify All Tests (Zero npm install)</h2>
+          <p class="sub">Requires only Node.js 20+ (tested on Node 24). Zero third-party runtime dependencies.</p>
+          <pre class="code-block"># 1. Run full unit + real localhost WebSocket E2E test suite
+node --test tests/*.test.mjs
+
+# 2. Start RelayGuard Voice server + interactive workbench
+TWILIO_AUTH_TOKEN="your-twilio-auth-token" \
+STEP_UP_PIN="4829" \
+PUBLIC_BASE_URL="https://your-tunnel.trycloudflare.com" \
+node server.mjs
+
+# Optional: Enable live OpenAI streaming (otherwise uses built-in offline engine)
+# OPENAI_API_KEY="sk-..." OPENAI_MODEL="gpt-4o-mini" node server.mjs</pre>
+        </div>
+
+        <div class="card">
+          <h2>Wire a $0 Free Trial Twilio Phone Number (60 Seconds)</h2>
+          <p class="sub">Twilio provides a 30-day free trial with voice minutes and a free US phone number (no credit card required).</p>
+          <pre class="code-block"># 1. Expose port 3080 over HTTPS/WSS using Cloudflare Tunnel or ngrok
+cloudflared tunnel --url http://127.0.0.1:3080
+
+# 2. In Twilio Console -> Phone Numbers -> Manage -> Active Numbers:
+#    Set "A call comes in" -> Webhook -> HTTP POST:
+#    https://&lt;your-tunnel-domain&gt;/twiml
+
+# 3. Call your Twilio Trial number:
+#    - Ask "Why are US-East webhooks returning 401?"
+#    - Interrupt mid-sentence to observe instant barge-in cutover
+#    - Say "Rotate webhook secret" and enter 4829 on your phone keypad!</pre>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>RelayGuard Voice &middot; MIT Licensed &middot; Built with Node.js built-ins + Twilio ConversationRelay</span>
+      <span>Zero Runtime Dependencies &middot; Zero Telemetry &middot; Offline-First Verifiable</span>
+    </footer>
+  </div>
+
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
